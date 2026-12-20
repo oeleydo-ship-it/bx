@@ -21,15 +21,15 @@ return [
 
     /*
     |--------------------------------------------------------------------------
-    | Required Production Database
+    | Supported Production Databases
     |--------------------------------------------------------------------------
     |
-    | Production must run on this connection driver. Anything else is refused
-    | with a clear message instead of half-working on an unsupported database.
+    | Production must run on one of these connection drivers. Anything else
+    | is refused with a clear message instead of half-working.
     |
     */
 
-    'production_driver' => env('DB_PRODUCTION_DRIVER', 'pgsql'),
+    'production_drivers' => array_filter(array_map('trim', explode(',', (string) env('DB_PRODUCTION_DRIVERS', 'pgsql,mysql,mariadb')))),
 
     /*
     |--------------------------------------------------------------------------

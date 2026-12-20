@@ -3,7 +3,7 @@
 namespace App\Core\Services;
 
 /**
- * Production runs on PostgreSQL only; this says what is wrong when the configured connection is anything else.
+ * Production runs on PostgreSQL or MySQL; this says what is wrong when the configured connection is anything else.
  */
 class DatabaseRequirement
 {
@@ -20,16 +20,15 @@ class DatabaseRequirement
             return null;
         }
 
-        $required = (string) config('database.production_driver', 'pgsql');
+        $supported = (array) config('database.production_drivers', ['pgsql', 'mysql', 'mariadb']);
         $connection = (string) config('database.default');
         $driver = (string) config("database.connections.{$connection}.driver", $connection);
 
-        if ($driver === $required) {
+        if (in_array($driver, $supported, true)) {
             return null;
         }
 
-        return "BoxDocuments needs PostgreSQL in production, but this installation is set to use \"{$driver}\". "
-            .'Set DB_CONNECTION=pgsql with the PostgreSQL host, port (usually 5432), database, username and password, '
-            .'remove any MySQL DB_URL or DATABASE_URL, then redeploy.';
+        return "BoxDocuments needs PostgreSQL or MySQL in production, but this installation is set to use \"{$driver}\". "
+            .'Set DB_CONNECTION to pgsql or mysql with the database host, port, database, username and password, then redeploy.';
     }
 }

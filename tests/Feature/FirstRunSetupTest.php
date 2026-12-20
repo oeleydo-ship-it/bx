@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Core\Models\Organization;
 use App\Core\Models\Plan;
 use App\Core\Models\Role;
+use App\Core\Services\DatabaseRequirement;
 use App\Models\User;
 use Database\Seeders\ApplicationsSeeder;
 use Database\Seeders\PlansSeeder;
@@ -82,14 +83,21 @@ class FirstRunSetupTest extends TestCase
         $this->assertSame('business', Organization::where('name', 'Ada Holdings')->firstOrFail()->currentPlan()?->slug);
     }
 
-    public function test_production_refuses_to_run_on_a_database_other_than_postgres(): void
+    public function test_production_refuses_to_run_on_an_unsupported_database(): void
     {
         $this->app['env'] = 'production';
+        config(['database.production_drivers' => ['pgsql', 'mysql', 'mariadb']]);
 
-        $this->get('/setup')->assertStatus(503)->assertSee('needs PostgreSQL in production');
+        $this->get('/setup')->assertStatus(503)->assertSee('needs PostgreSQL or MySQL in production');
         $this->get('/up')->assertOk();
 
-        $this->expectExceptionMessage('needs PostgreSQL in production');
+        foreach (['mysql', 'pgsql'] as $supportedConnection) {
+            config(['database.default' => $supportedConnection]);
+            $this->assertNull(app(DatabaseRequirement::class)->problem());
+        }
+        config(['database.default' => 'sqlite']);
+
+        $this->expectExceptionMessage('needs PostgreSQL or MySQL in production');
         event(new CommandStarting('migrate', new ArrayInput([]), new NullOutput));
     }
 
