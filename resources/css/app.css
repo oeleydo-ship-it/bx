@@ -1,0 +1,163 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/*
+ * Docusign Ink / Deep Plum design tokens.
+ * Neutral (slate) and primary accent (blue) scales map directly to Docusign's
+ * #191823 ink, #F7F6F9 sidebar surface, #E6E5EA dividers, and #26065D primary plum.
+ */
+@theme {
+    --font-sans: "DM Sans", "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+
+    /* Type scale matching Docusign's 12px table headers, 14px UI text, 28px page titles */
+    --text-2xs: 0.75rem;
+    --text-2xs--line-height: 1.0625rem;
+    --text-xs: 0.875rem;
+    --text-xs--line-height: 1.25rem;
+    --text-sm: 0.875rem;
+    --text-sm--line-height: 1.375rem;
+    --text-base: 1rem;
+    --text-base--line-height: 1.5rem;
+    --text-lg: 1.125rem;
+    --text-lg--line-height: 1.625rem;
+    --text-xl: 1.75rem;
+    --text-xl--line-height: 2.25rem;
+    --text-2xl: 1.75rem;
+    --text-2xl--line-height: 2.25rem;
+    --text-3xl: 2rem;
+    --text-3xl--line-height: 2.5rem;
+
+    --font-weight-extrabold: 700;
+
+    /* Docusign neutral ink & cool-lilac surfaces */
+    --color-slate-50: #f7f6f9;
+    --color-slate-100: #ecebf0;
+    --color-slate-200: #e6e5ea;
+    --color-slate-300: #d1cfd8;
+    --color-slate-400: #767483;
+    --color-slate-500: #5e5c6c;
+    --color-slate-600: #494756;
+    --color-slate-700: #353342;
+    --color-slate-800: #252331;
+    --color-slate-900: #191823;
+    --color-slate-950: #111019;
+
+    /* Docusign signature deep plum-indigo (#26065D) */
+    --color-blue-50: #f4f1fa;
+    --color-blue-100: #e7e1f3;
+    --color-blue-200: #cfc3e8;
+    --color-blue-300: #b29edb;
+    --color-blue-400: #8e70ca;
+    --color-blue-500: #4b1d9e;
+    --color-blue-600: #26065d;
+    --color-blue-700: #1b0442;
+    --color-blue-800: #150335;
+    --color-blue-900: #26065d;
+    --color-blue-950: #19033f;
+
+    /* Map purple primary accents to Docusign plum as well for cohesive buttons */
+    --color-purple-600: #26065d;
+    --color-purple-700: #1b0442;
+
+    --color-link: #4c00fb;
+    --color-sidebar: #f7f6f7;
+    --color-selected: #e0dde3;
+
+    /* Single-purpose surfaces and strokes */
+    --color-line: #e6e5ea;
+    --color-card-line: #e6e5ea;
+    --color-card-rule: #e6e5ea;
+    --color-field: #767483;
+    --color-nav: #57496d;
+    --color-nav-active: #130032;
+    --color-avatar: #caf4fc;
+    --color-avatar-ink: #00475b;
+
+    /* Crisp 4px corners matching Docusign controls */
+    --radius-xs: 2px;
+    --radius-sm: 2px;
+    --radius-md: 4px;
+    --radius-lg: 4px;
+    --radius-xl: 4px;
+    --radius-2xl: 4px;
+    --radius-3xl: 4px;
+
+    --shadow-xs: none;
+    --shadow-card: 0 1px 2px 0 rgb(25 24 35 / 0.06);
+}
+
+@layer components {
+    .app-shell {
+        font-family: "DS Indigo", "Docusign Indigo", var(--font-sans);
+    }
+
+    .app-shell:not(:where(.dark, .dark *)) {
+        --color-slate-900: #281942;
+        --color-slate-800: #281942;
+        --color-slate-500: #57496d;
+        --color-field: #897f98;
+        --color-card-line: #dad3d3;
+        --color-card-rule: #ccc;
+        --shadow-card: 0 2px 2px rgb(40 25 66 / 18%);
+    }
+}
+
+@utility document-title {
+    @apply text-3xl font-normal tracking-normal text-slate-900 dark:text-white;
+}
+
+@utility document-link {
+    @apply text-link underline decoration-1 underline-offset-2 hover:text-blue-700 dark:text-blue-300 dark:hover:text-blue-200;
+}
+
+@layer base {
+    * {
+        @apply border-slate-200 dark:border-slate-700;
+    }
+
+    body {
+        @apply bg-white text-slate-900 dark:bg-slate-950 dark:text-slate-100;
+    }
+
+    input[type='checkbox'],
+    input[type='radio'] {
+        accent-color: var(--color-blue-600);
+    }
+
+    :focus-visible {
+        outline: 2px solid var(--color-blue-600);
+        outline-offset: 2px;
+    }
+
+    .dark :focus-visible {
+        outline-color: var(--color-blue-300);
+    }
+}
+
+.dark {
+    --color-slate-400: #b3afc0;
+    --color-slate-500: #c2bed0;
+    --color-field: #8c889c;
+}
+
+@layer utilities {
+    .text-blue-600:where(.dark, .dark *),
+    .text-blue-700:where(.dark, .dark *) {
+        color: var(--color-blue-300);
+    }
+}
+
+/* Full-width page body used inside the app shell */
+@utility page-body {
+    width: 100%;
+    padding: 1.5rem 1.25rem;
+
+    @variant sm {
+        padding: 1.75rem 2rem;
+    }
+
+    @variant lg {
+        padding: 2.25rem 3rem;
+    }
+}

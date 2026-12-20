@@ -1,0 +1,170 @@
+services:
+  app:
+    build:
+      context: .
+      dockerfile: docker/php/Dockerfile
+    container_name: boxdocuments-app
+    restart: unless-stopped
+    working_dir: /var/www/html
+    volumes:
+      - .:/var/www/html
+    environment:
+      APP_ENV: ${APP_ENV:-local}
+      DB_CONNECTION: pgsql
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_DATABASE: ${DB_DATABASE:-boxdocuments}
+      DB_USERNAME: ${DB_USERNAME:-boxdocuments}
+      DB_PASSWORD: ${DB_PASSWORD:-secret}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - boxdocuments
+
+  nginx:
+    image: nginx:1.27-alpine
+    container_name: boxdocuments-nginx
+    restart: unless-stopped
+    ports:
+      - "${APP_PORT:-8080}:80"
+    volumes:
+      - .:/var/www/html
+      - ./docker/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - app
+    networks:
+      - boxdocuments
+
+  queue:
+    build:
+      context: .
+      dockerfile: docker/php/Dockerfile
+    container_name: boxdocuments-queue
+    restart: unless-stopped
+    working_dir: /var/www/html
+    command: php artisan queue:work --sleep=3 --tries=3 --max-time=3600
+    volumes:
+      - .:/var/www/html
+    environment:
+      APP_ENV: ${APP_ENV:-local}
+      DB_CONNECTION: pgsql
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_DATABASE: ${DB_DATABASE:-boxdocuments}
+      DB_USERNAME: ${DB_USERNAME:-boxdocuments}
+      DB_PASSWORD: ${DB_PASSWORD:-secret}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - boxdocuments
+
+  scheduler:
+    build:
+      context: .
+      dockerfile: docker/php/Dockerfile
+    container_name: boxdocuments-scheduler
+    restart: unless-stopped
+    working_dir: /var/www/html
+    command: php artisan schedule:work
+    volumes:
+      - .:/var/www/html
+    environment:
+      APP_ENV: ${APP_ENV:-local}
+      DB_CONNECTION: pgsql
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_DATABASE: ${DB_DATABASE:-boxdocuments}
+      DB_USERNAME: ${DB_USERNAME:-boxdocuments}
+      DB_PASSWORD: ${DB_PASSWORD:-secret}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - boxdocuments
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: boxdocuments-postgres
+    restart: unless-stopped
+    ports:
+      - "${FORWARD_DB_PORT:-5432}:5432"
+    environment:
+      POSTGRES_DB: ${DB_DATABASE:-boxdocuments}
+      POSTGRES_USER: ${DB_USERNAME:-boxdocuments}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-secret}
+    volumes:
+      - boxdocuments_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME:-boxdocuments} -d ${DB_DATABASE:-boxdocuments}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - boxdocuments
+
+  redis:
+    image: redis:7-alpine
+    container_name: boxdocuments-redis
+    restart: unless-stopped
+    ports:
+      - "${FORWARD_REDIS_PORT:-6379}:6379"
+    volumes:
+      - boxdocuments_redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - boxdocuments
+
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: boxdocuments-mailpit
+    restart: unless-stopped
+    ports:
+      - "${FORWARD_MAILPIT_PORT:-1025}:1025"
+      - "${FORWARD_MAILPIT_DASHBOARD_PORT:-8025}:8025"
+    networks:
+      - boxdocuments
+
+  collabora:
+    image: collabora/code:latest
+    container_name: boxdocuments-collabora
+    restart: unless-stopped
+    ports:
+      - "${COLLABORA_PORT:-9980}:9980"
+    environment:
+      aliasgroup1: "${COLLABORA_ALIAS_GROUP:-http://host.docker.internal:8090|http://localhost:8090|http://127.0.0.1:8090|http://nginx:80}"
+      extra_params: "--o:ssl.enable=false --o:ssl.termination=${COLLABORA_SSL_TERMINATION:-false} --o:net.frame_ancestors=*"
+      DONT_GEN_SSL_CERT: "true"
+      username: "${COLLABORA_ADMIN_USER:-admin}"
+      password: "${COLLABORA_ADMIN_PASSWORD:-boxdocuments-code}"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    cap_add:
+      - MKNOD
+    networks:
+      - boxdocuments
+
+volumes:
+  boxdocuments_pgdata:
+  boxdocuments_redisdata:
+
+networks:
+  boxdocuments:
+    driver: bridge
