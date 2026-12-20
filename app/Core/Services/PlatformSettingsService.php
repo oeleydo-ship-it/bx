@@ -98,6 +98,68 @@ class PlatformSettingsService
         return substr($key, 0, 4).str_repeat('•', 8).substr($key, -4);
     }
 
+    /**
+     * The Stripe secret key: the one saved in Payment Gateway settings, else STRIPE_SECRET from .env.
+     */
+    public function stripeSecretKey(): string
+    {
+        return (string) ($this->get('payment.secret_key') ?: config('services.stripe.secret', ''));
+    }
+
+    /**
+     * The Stripe webhook signing secret: the one saved in Payment Gateway settings, else STRIPE_WEBHOOK_SECRET.
+     */
+    public function stripeWebhookSecret(): string
+    {
+        return (string) ($this->get('payment.webhook_secret') ?: config('services.stripe.webhook_secret', ''));
+    }
+
+    /**
+     * How payment receipts are branded: the name customers see instead of the Stripe account's company name.
+     *
+     * @return array{enabled: bool, business_name: string, support_email: string}
+     */
+    public function receiptSettings(): array
+    {
+        $appName = (string) $this->publicBranding()['name'];
+
+        return [
+            'enabled' => $this->get('payment.receipts_enabled', '1') === '1',
+            'business_name' => (string) ($this->get('payment.receipt_name') ?: $appName),
+            'support_email' => (string) ($this->get('payment.receipt_support_email') ?: $this->get('smtp.from_address', (string) config('mail.from.address', ''))),
+        ];
+    }
+
+    /**
+     * Point Laravel's mailer at the SMTP / Email settings saved in the Super Admin panel, when there are any.
+     */
+    public function applyMailSettings(): void
+    {
+        $mailer = $this->get('smtp.mailer');
+
+        if ($mailer === null || $mailer === '') {
+            return;
+        }
+
+        if ($mailer === 'smtp') {
+            config([
+                'mail.default' => 'smtp',
+                'mail.mailers.smtp.host' => $this->get('smtp.host'),
+                'mail.mailers.smtp.port' => (int) $this->get('smtp.port', '587'),
+                'mail.mailers.smtp.username' => $this->get('smtp.username'),
+                'mail.mailers.smtp.password' => $this->get('smtp.password'),
+                'mail.mailers.smtp.encryption' => $this->get('smtp.encryption') === 'none' ? null : $this->get('smtp.encryption', 'tls'),
+            ]);
+        } else {
+            config(['mail.default' => $mailer]);
+        }
+
+        config([
+            'mail.from.address' => $this->get('smtp.from_address', config('mail.from.address')),
+            'mail.from.name' => $this->get('smtp.from_name', config('mail.from.name')),
+        ]);
+    }
+
     public function publicBranding(): array
     {
         $logoPath = $this->get('platform.logo_path');

@@ -9,17 +9,22 @@ use App\Core\Services\AiProviderClient;
 use App\Core\Services\OrganizationService;
 use App\Core\Services\PlatformSettingsService;
 use App\Models\User;
+use App\Shared\Billing\SubscriptionReceiptMail;
 use Database\Seeders\ApplicationsSeeder;
 use Database\Seeders\PlansSeeder;
 use Database\Seeders\RolesAndPermissionsSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request as HttpRequest;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
 
 class BillingAndAdminTest extends TestCase
 {
     use RefreshDatabase;
+
+    private const WEBHOOK_SECRET = 'whsec_test_receipts';
 
     protected function setUp(): void
     {
@@ -76,16 +81,97 @@ class BillingAndAdminTest extends TestCase
             ],
         ];
 
-        $this->postJson('/webhooks/stripe', $payload)
+        config(['services.stripe.webhook_secret' => self::WEBHOOK_SECRET]);
+
+        $this->postStripeEvent($payload)
             ->assertOk()
             ->assertJson(['status' => 'ok']);
 
         $this->assertEquals('professional', $org->fresh()->currentPlan()?->slug);
 
         // Second delivery of the same event ID is safely ignored
-        $this->postJson('/webhooks/stripe', $payload)
+        $this->postStripeEvent($payload)
             ->assertOk()
             ->assertJson(['status' => 'already_processed']);
+    }
+
+    public function test_stripe_webhook_refuses_unsigned_or_forged_events(): void
+    {
+        $payload = ['id' => 'evt_forged', 'type' => 'checkout.session.completed', 'data' => ['object' => []]];
+
+        $this->postJson('/webhooks/stripe', $payload)->assertStatus(503);
+
+        config(['services.stripe.webhook_secret' => self::WEBHOOK_SECRET]);
+        $this->postJson('/webhooks/stripe', $payload)->assertStatus(400);
+        $this->postStripeEvent($payload, 'whsec_wrong_secret')->assertStatus(400);
+    }
+
+    public function test_paid_invoice_emails_a_receipt_under_the_app_name_not_the_stripe_company(): void
+    {
+        Mail::fake();
+        $settings = app(PlatformSettingsService::class);
+        $settings->set('platform.name', 'BoxDocuments');
+        $settings->set('payment.webhook_secret', self::WEBHOOK_SECRET, true);
+        $settings->set('payment.receipt_support_email', 'billing@boxdocuments.test');
+
+        $user = User::factory()->create();
+        $organization = app(OrganizationService::class)->create($user, ['name' => 'Receipt Co'], 'free');
+        $organization->subscriptions()->create([
+            'plan_id' => Plan::where('slug', 'professional')->value('id'),
+            'stripe_subscription_id' => 'sub_receipt_1',
+            'status' => 'active',
+            'billing_cycle' => 'monthly',
+        ]);
+
+        $this->postStripeEvent($this->paidInvoiceEvent('evt_paid_1', 'sub_receipt_1'))->assertOk();
+
+        Mail::assertSent(SubscriptionReceiptMail::class, function (SubscriptionReceiptMail $mail): bool {
+            $mail->assertSeeInHtml('Receipt from BoxDocuments')
+                ->assertSeeInHtml('BoxDocuments Professional plan')
+                ->assertSeeInHtml('$49.00')
+                ->assertSeeInHtml('Receipt Co')
+                ->assertDontSeeInHtml('Acme Stripe Holdings LLC')
+                ->assertSeeInText('Receipt from BoxDocuments');
+
+            return $mail->hasTo('payer@example.test')
+                && $mail->hasReplyTo('billing@boxdocuments.test')
+                && $mail->hasSubject('Your BoxDocuments receipt [#INV-0042]');
+        });
+
+        $settings->set('payment.receipt_name', 'Box Docs Cloud');
+        $this->postStripeEvent($this->paidInvoiceEvent('evt_paid_2', 'sub_receipt_1'))->assertOk();
+        Mail::assertSent(SubscriptionReceiptMail::class, fn (SubscriptionReceiptMail $mail): bool => $mail->hasSubject('Your Box Docs Cloud receipt [#INV-0042]'));
+
+        $settings->set('payment.receipts_enabled', '0');
+        $this->postStripeEvent($this->paidInvoiceEvent('evt_paid_3', 'sub_receipt_1'))->assertOk();
+        Mail::assertSentCount(2);
+    }
+
+    public function test_super_admin_can_save_receipt_branding(): void
+    {
+        $admin = User::factory()->create(['is_super_admin' => true]);
+
+        $this->actingAs($admin)->put('/admin/settings/payment-gateway', [
+            'provider' => 'stripe',
+            'mode' => 'sandbox',
+            'currency' => 'usd',
+            'enabled' => true,
+            'receipts_enabled' => true,
+            'receipt_name' => 'Box Docs Cloud',
+            'receipt_support_email' => 'not-an-email',
+        ])->assertSessionHasErrors('receipt_support_email');
+
+        $this->actingAs($admin)->put('/admin/settings/payment-gateway', [
+            'provider' => 'stripe',
+            'mode' => 'sandbox',
+            'currency' => 'usd',
+            'enabled' => true,
+            'receipts_enabled' => true,
+            'receipt_name' => 'Box Docs Cloud',
+            'receipt_support_email' => 'billing@boxdocs.test',
+        ])->assertSessionHasNoErrors();
+
+        $this->assertSame('Box Docs Cloud', app(PlatformSettingsService::class)->receiptSettings()['business_name']);
     }
 
     public function test_super_admin_panel_is_restricted_and_can_manage_applications(): void
@@ -235,5 +321,48 @@ class BillingAndAdminTest extends TestCase
 
         Http::assertSent(fn (HttpRequest $request) => $request['max_tokens'] === 16);
         Http::assertSentCount(2);
+    }
+
+    /**
+     * @param  array<string, mixed>  $payload
+     */
+    private function postStripeEvent(array $payload, string $secret = self::WEBHOOK_SECRET): TestResponse
+    {
+        $body = json_encode($payload, JSON_THROW_ON_ERROR);
+        $timestamp = time();
+        $signature = hash_hmac('sha256', "{$timestamp}.{$body}", $secret);
+
+        return $this->call('POST', '/webhooks/stripe', [], [], [], [
+            'CONTENT_TYPE' => 'application/json',
+            'HTTP_ACCEPT' => 'application/json',
+            'HTTP_STRIPE_SIGNATURE' => "t={$timestamp},v1={$signature}",
+        ], $body);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function paidInvoiceEvent(string $eventId, string $subscriptionId): array
+    {
+        return [
+            'id' => $eventId,
+            'type' => 'invoice.paid',
+            'data' => ['object' => [
+                'id' => 'in_receipt_1',
+                'number' => 'INV-0042',
+                'subscription' => $subscriptionId,
+                'customer_email' => 'payer@example.test',
+                'account_name' => 'Acme Stripe Holdings LLC',
+                'amount_paid' => 4900,
+                'currency' => 'usd',
+                'status_transitions' => ['paid_at' => 1797800000],
+                'hosted_invoice_url' => 'https://invoice.stripe.com/i/test',
+                'invoice_pdf' => 'https://pay.stripe.com/invoice/test/pdf',
+                'lines' => ['data' => [[
+                    'description' => '1 × Professional (at $49.00 / month)',
+                    'period' => ['start' => 1797800000, 'end' => 1800400000],
+                ]]],
+            ]],
+        ];
     }
 }

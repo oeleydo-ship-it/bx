@@ -1,5 +1,5 @@
 import { Head, useForm } from '@inertiajs/react';
-import { Save, Wallet } from 'lucide-react';
+import { Mail, Save, Wallet } from 'lucide-react';
 import React from 'react';
 import { Badge, Button, Card, CardContent, Input, Label, Select } from '@/components/ui/primitives';
 import { AdminLayout } from '@/layouts/AdminLayout';
@@ -13,6 +13,10 @@ interface PaymentGatewayProps {
         has_secret_key: boolean;
         has_webhook_secret: boolean;
         enabled: boolean;
+        receipts_enabled: boolean;
+        receipt_name: string;
+        receipt_support_email: string;
+        app_name: string;
     };
 }
 
@@ -25,6 +29,9 @@ export default function PaymentGateway({ gateway }: PaymentGatewayProps) {
         secret_key: '',
         webhook_secret: '',
         enabled: gateway.enabled,
+        receipts_enabled: gateway.receipts_enabled,
+        receipt_name: gateway.receipt_name || '',
+        receipt_support_email: gateway.receipt_support_email || '',
     });
 
     const handleSubmit = (e: React.FormEvent) => {
@@ -150,6 +157,92 @@ export default function PaymentGateway({ gateway }: PaymentGatewayProps) {
                                         }
                                     />
                                 </div>
+                            </div>
+
+                            <div className="space-y-4 border-t border-slate-200 pt-5 dark:border-slate-800">
+                                <div>
+                                    <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
+                                        Payment receipts
+                                    </h2>
+                                    <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                                        Each time a subscription payment succeeds, customers get a receipt email under
+                                        your app&apos;s name instead of the company name on your Stripe account.
+                                    </p>
+                                </div>
+
+                                <label className="flex cursor-pointer items-center justify-between rounded-lg border border-slate-200 p-3 dark:border-slate-800">
+                                    <div className="flex items-center gap-2.5">
+                                        <Mail className="h-4 w-4 text-slate-500" />
+                                        <div>
+                                            <div className="text-sm font-medium text-slate-900 dark:text-white">
+                                                Email branded receipts
+                                            </div>
+                                            <div className="text-xs text-slate-500">
+                                                Sent through the SMTP / Email settings when Stripe reports an invoice as
+                                                paid.
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <input
+                                        type="checkbox"
+                                        checked={form.data.receipts_enabled}
+                                        onChange={(e) => form.setData('receipts_enabled', e.target.checked)}
+                                        className="h-4 w-4 accent-slate-900"
+                                    />
+                                </label>
+
+                                <div className="grid gap-4 sm:grid-cols-2">
+                                    <div>
+                                        <Label htmlFor="receipt-name">Name shown on receipts</Label>
+                                        <Input
+                                            id="receipt-name"
+                                            value={form.data.receipt_name}
+                                            onChange={(e) => form.setData('receipt_name', e.target.value)}
+                                            placeholder={gateway.app_name}
+                                            maxLength={120}
+                                        />
+                                        <p className="mt-1 text-xs text-slate-500">
+                                            Leave blank to use the app name, {gateway.app_name}. Also used on the
+                                            Stripe checkout page text.
+                                        </p>
+                                        {form.errors.receipt_name && (
+                                            <p className="mt-1 text-xs text-red-600">{form.errors.receipt_name}</p>
+                                        )}
+                                    </div>
+                                    <div>
+                                        <Label htmlFor="receipt-support-email">Billing support email</Label>
+                                        <Input
+                                            id="receipt-support-email"
+                                            type="email"
+                                            value={form.data.receipt_support_email}
+                                            onChange={(e) => form.setData('receipt_support_email', e.target.value)}
+                                            placeholder="billing@yourcompany.com"
+                                        />
+                                        <p className="mt-1 text-xs text-slate-500">
+                                            Replies go here. Blank uses the SMTP from address.
+                                        </p>
+                                        {form.errors.receipt_support_email && (
+                                            <p className="mt-1 text-xs text-red-600">
+                                                {form.errors.receipt_support_email}
+                                            </p>
+                                        )}
+                                    </div>
+                                </div>
+
+                                <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs leading-relaxed text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/40 dark:text-amber-200">
+                                    To avoid customers getting two receipts, turn off Stripe&apos;s own emails in the
+                                    Stripe Dashboard under Settings, then Customer emails, then Successful payments.
+                                    Stripe always prints your Stripe account&apos;s public business name at the top of
+                                    its hosted checkout page and on card statements; change those in Stripe under
+                                    Settings, then Public details.
+                                </div>
+
+                                <p className="text-xs text-slate-500 dark:text-slate-400">
+                                    Webhook endpoint for Stripe: <code>{`${window.location.origin}/webhooks/stripe`}</code>.
+                                    Subscribe it to checkout.session.completed, invoice.paid, invoice.payment_failed,
+                                    customer.subscription.updated and customer.subscription.deleted. A signing secret is
+                                    required; unsigned events are refused.
+                                </p>
                             </div>
 
                             <div className="flex justify-end pt-2">

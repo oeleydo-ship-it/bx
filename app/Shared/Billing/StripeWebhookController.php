@@ -6,29 +6,34 @@ use App\Core\Models\Organization;
 use App\Core\Models\Plan;
 use App\Core\Models\Subscription;
 use App\Core\Services\AuditLogger;
+use App\Core\Services\PlatformSettingsService;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
 use Stripe\Webhook;
 
 class StripeWebhookController extends Controller
 {
+    public function __construct(private readonly PlatformSettingsService $settings) {}
+
     public function handle(Request $request, AuditLogger $auditLogger): JsonResponse
     {
         $payload = $request->getContent();
         $sigHeader = (string) $request->header('Stripe-Signature');
-        $webhookSecret = (string) config('services.stripe.webhook_secret');
+        $webhookSecret = $this->settings->stripeWebhookSecret();
 
-        if ($webhookSecret !== '') {
-            try {
-                $event = Webhook::constructEvent($payload, $sigHeader, $webhookSecret);
-                $eventArray = $event->toArray();
-            } catch (\Throwable $e) {
-                return response()->json(['error' => 'Invalid webhook signature.'], 400);
-            }
-        } else {
-            $eventArray = json_decode($payload, true) ?: [];
+        // Without a signing secret anyone could post a fake "paid" event, so unsigned events are never trusted.
+        if ($webhookSecret === '') {
+            return response()->json(['error' => 'Stripe webhook signing secret is not configured.'], 503);
+        }
+
+        try {
+            $eventArray = Webhook::constructEvent($payload, $sigHeader, $webhookSecret)->toArray();
+        } catch (\Throwable) {
+            return response()->json(['error' => 'Invalid webhook signature.'], 400);
         }
 
         $eventId = $eventArray['id'] ?? null;
@@ -50,6 +55,7 @@ class StripeWebhookController extends Controller
             'customer.subscription.updated' => $this->handleSubscriptionUpdated($object, $auditLogger),
             'customer.subscription.deleted' => $this->handleSubscriptionDeleted($object, $auditLogger),
             'invoice.payment_failed' => $this->handlePaymentFailed($object, $auditLogger),
+            'invoice.paid' => $this->sendReceipt($object, $auditLogger),
             default => null,
         };
 
@@ -114,6 +120,53 @@ class StripeWebhookController extends Controller
 
         $sub->update(['status' => 'cancelled', 'cancelled_at' => now()]);
         $auditLogger->log('billing.stripe_subscription_deleted', $sub->organization, null, $sub);
+    }
+
+    /**
+     * Email the customer a receipt branded with the app's name rather than the Stripe account's company name.
+     *
+     * @param  array<string, mixed>  $invoice
+     */
+    private function sendReceipt(array $invoice, AuditLogger $auditLogger): void
+    {
+        $receipts = $this->settings->receiptSettings();
+        if (! $receipts['enabled'] || (int) ($invoice['amount_paid'] ?? 0) <= 0) {
+            return;
+        }
+
+        $subscriptionId = $invoice['subscription']
+            ?? $invoice['parent']['subscription_details']['subscription']
+            ?? null;
+        $subscription = is_string($subscriptionId)
+            ? Subscription::with(['organization', 'plan'])->where('stripe_subscription_id', $subscriptionId)->first()
+            : null;
+        $organization = $subscription?->organization;
+
+        $recipient = $invoice['customer_email'] ?? null;
+        if (! $recipient && $organization) {
+            $recipient = $organization->members()->whereHas('role', fn ($q) => $q->where('slug', 'owner'))->first()?->user?->email;
+        }
+        if (! $recipient) {
+            return;
+        }
+
+        $receipt = SubscriptionReceipt::fromStripeInvoice($invoice, $receipts, $subscription?->plan?->name, $organization?->name);
+
+        try {
+            $this->settings->applyMailSettings();
+            Mail::to($recipient)->send(new SubscriptionReceiptMail($receipt));
+        } catch (\Throwable $exception) {
+            Log::warning('Payment receipt email failed', ['invoice' => $invoice['id'] ?? null, 'error' => $exception->getMessage()]);
+
+            return;
+        }
+
+        if ($organization) {
+            $auditLogger->log('billing.receipt_sent', $organization, null, $subscription, [
+                'invoice' => $receipt->invoiceNumber,
+                'amount' => $receipt->amountLabel,
+            ]);
+        }
     }
 
     private function handlePaymentFailed(array $invoice, AuditLogger $auditLogger): void

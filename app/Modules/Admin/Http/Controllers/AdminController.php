@@ -470,24 +470,7 @@ class AdminController extends Controller
             'test_email' => ['required', 'email', 'max:255'],
         ]);
 
-        $mailer = $settings->get('smtp.mailer', config('mail.default', 'log'));
-        if ($mailer === 'smtp') {
-            config([
-                'mail.default' => 'smtp',
-                'mail.mailers.smtp.host' => $settings->get('smtp.host'),
-                'mail.mailers.smtp.port' => (int) $settings->get('smtp.port', '587'),
-                'mail.mailers.smtp.username' => $settings->get('smtp.username'),
-                'mail.mailers.smtp.password' => $settings->get('smtp.password'),
-                'mail.mailers.smtp.encryption' => $settings->get('smtp.encryption') === 'none' ? null : $settings->get('smtp.encryption', 'tls'),
-            ]);
-        } else {
-            config(['mail.default' => $mailer]);
-        }
-
-        config([
-            'mail.from.address' => $settings->get('smtp.from_address', config('mail.from.address')),
-            'mail.from.name' => $settings->get('smtp.from_name', config('mail.from.name')),
-        ]);
+        $settings->applyMailSettings();
 
         try {
             Mail::raw('This is a test email from BoxDocuments SuperAdmin Control Panel.', function ($message) use ($validated) {
@@ -512,6 +495,10 @@ class AdminController extends Controller
                 'has_secret_key' => ! empty($settings->get('payment.secret_key')),
                 'has_webhook_secret' => ! empty($settings->get('payment.webhook_secret')),
                 'enabled' => $settings->get('payment.enabled', '0') === '1',
+                'receipts_enabled' => $settings->receiptSettings()['enabled'],
+                'receipt_name' => $settings->get('payment.receipt_name', '') ?? '',
+                'receipt_support_email' => $settings->get('payment.receipt_support_email', '') ?? '',
+                'app_name' => $settings->publicBranding()['name'],
             ],
         ]);
     }
@@ -526,9 +513,15 @@ class AdminController extends Controller
             'secret_key' => ['nullable', 'string', 'max:255'],
             'webhook_secret' => ['nullable', 'string', 'max:255'],
             'enabled' => ['boolean'],
+            'receipts_enabled' => ['boolean'],
+            'receipt_name' => ['nullable', 'string', 'max:120'],
+            'receipt_support_email' => ['nullable', 'email', 'max:255'],
         ]);
 
         $userId = $request->user()->id;
+        $settings->set('payment.receipts_enabled', ($validated['receipts_enabled'] ?? true) ? '1' : '0', false, $userId);
+        $settings->set('payment.receipt_name', trim((string) ($validated['receipt_name'] ?? '')), false, $userId);
+        $settings->set('payment.receipt_support_email', trim((string) ($validated['receipt_support_email'] ?? '')), false, $userId);
         $settings->set('payment.provider', $validated['provider'], false, $userId);
         $settings->set('payment.mode', $validated['mode'], false, $userId);
         $settings->set('payment.currency', strtoupper($validated['currency']), false, $userId);

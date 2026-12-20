@@ -7,6 +7,7 @@ use App\Core\Models\Plan;
 use App\Core\Models\Subscription;
 use App\Core\Services\AuditLogger;
 use App\Core\Services\EntitlementService;
+use App\Core\Services\PlatformSettingsService;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -18,7 +19,7 @@ use Symfony\Component\HttpFoundation\Response as HttpResponse;
 
 class BillingController extends Controller
 {
-    public function index(Request $request, EntitlementService $entitlements): Response
+    public function index(Request $request, EntitlementService $entitlements, PlatformSettingsService $settings): Response
     {
         /** @var Organization $organization */
         $organization = $request->attributes->get('currentOrganization');
@@ -36,11 +37,11 @@ class BillingController extends Controller
             'usage' => $entitlements->usageSummary($organization),
             'quotas' => $entitlements->quotaSummary($organization),
             'featureCatalog' => $entitlements->catalog(),
-            'stripeConfigured' => ! empty(config('services.stripe.secret')),
+            'stripeConfigured' => $settings->stripeSecretKey() !== '',
         ]);
     }
 
-    public function subscribe(Request $request, AuditLogger $auditLogger): HttpResponse
+    public function subscribe(Request $request, AuditLogger $auditLogger, PlatformSettingsService $settings): HttpResponse
     {
         /** @var Organization $organization */
         $organization = $request->attributes->get('currentOrganization');
@@ -60,8 +61,10 @@ class BillingController extends Controller
             : $plan->stripe_monthly_price_id;
 
         // Use Stripe Checkout when Stripe secret and price ID are configured
-        if (! empty(config('services.stripe.secret')) && ! empty($priceId)) {
-            Stripe::setApiKey((string) config('services.stripe.secret'));
+        $stripeSecret = $settings->stripeSecretKey();
+        if ($stripeSecret !== '' && ! empty($priceId)) {
+            Stripe::setApiKey($stripeSecret);
+            $businessName = $settings->receiptSettings()['business_name'];
 
             $session = StripeCheckoutSession::create([
                 'mode' => 'subscription',
@@ -72,6 +75,10 @@ class BillingController extends Controller
                 'success_url' => route('organization.billing').'?checkout=success',
                 'cancel_url' => route('organization.billing').'?checkout=cancelled',
                 'client_reference_id' => $organization->id,
+                'customer_email' => $request->user()->email,
+                'custom_text' => [
+                    'submit' => ['message' => "You are subscribing {$organization->name} to the {$businessName} {$plan->name} plan. Your receipt will be emailed by {$businessName}."],
+                ],
                 'metadata' => [
                     'organization_id' => $organization->id,
                     'plan_id' => $plan->id,
