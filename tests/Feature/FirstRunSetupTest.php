@@ -3,11 +3,16 @@
 namespace Tests\Feature;
 
 use App\Core\Models\Organization;
+use App\Core\Models\Plan;
+use App\Core\Models\Role;
 use App\Models\User;
 use Database\Seeders\ApplicationsSeeder;
 use Database\Seeders\PlansSeeder;
 use Database\Seeders\RolesAndPermissionsSeeder;
+use Illuminate\Console\Events\CommandStarting;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Symfony\Component\Console\Input\ArrayInput;
+use Symfony\Component\Console\Output\NullOutput;
 use Tests\TestCase;
 
 class FirstRunSetupTest extends TestCase
@@ -58,6 +63,34 @@ class FirstRunSetupTest extends TestCase
             'password_confirmation' => self::VALID_PASSWORD,
         ])->assertRedirect('/login');
         $this->assertDatabaseMissing('users', ['email' => 'intruder@example.test']);
+    }
+
+    public function test_setup_on_a_database_that_was_only_migrated_loads_roles_and_plans_itself(): void
+    {
+        Role::query()->delete();
+        Plan::query()->delete();
+
+        $this->post('/setup', [
+            'name' => 'Ada Owner',
+            'email' => 'ada@example.test',
+            'password' => self::VALID_PASSWORD,
+            'password_confirmation' => self::VALID_PASSWORD,
+            'organization_name' => 'Ada Holdings',
+        ])->assertRedirect(route('admin.overview'));
+
+        $this->assertTrue(Role::where('slug', 'owner')->exists());
+        $this->assertSame('business', Organization::where('name', 'Ada Holdings')->firstOrFail()->currentPlan()?->slug);
+    }
+
+    public function test_production_refuses_to_run_on_a_database_other_than_postgres(): void
+    {
+        $this->app['env'] = 'production';
+
+        $this->get('/setup')->assertStatus(503)->assertSee('needs PostgreSQL in production');
+        $this->get('/up')->assertOk();
+
+        $this->expectExceptionMessage('needs PostgreSQL in production');
+        event(new CommandStarting('migrate', new ArrayInput([]), new NullOutput));
     }
 
     public function test_setup_rejects_weak_or_mismatched_passwords(): void

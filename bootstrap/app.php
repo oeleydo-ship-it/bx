@@ -5,6 +5,7 @@ use App\Core\Http\Middleware\EnsureOrganizationSelected;
 use App\Core\Http\Middleware\EnsurePermission;
 use App\Core\Http\Middleware\EnsureSetupComplete;
 use App\Core\Http\Middleware\EnsureSuperAdmin;
+use App\Core\Http\Middleware\EnsureSupportedDatabase;
 use App\Http\Middleware\HandleInertiaRequests;
 use Illuminate\Contracts\Auth\Middleware\AuthenticatesRequests;
 use Illuminate\Foundation\Application;
@@ -20,6 +21,8 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        $middleware->prepend(EnsureSupportedDatabase::class);
+
         $middleware->web(append: [
             HandleInertiaRequests::class,
             EnsureSetupComplete::class,

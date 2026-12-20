@@ -17,7 +17,19 @@ return [
     |
     */
 
-    'default' => env('DB_CONNECTION', 'sqlite'),
+    'default' => env('DB_CONNECTION', 'pgsql'),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Required Production Database
+    |--------------------------------------------------------------------------
+    |
+    | Production must run on this connection driver. Anything else is refused
+    | with a clear message instead of half-working on an unsupported database.
+    |
+    */
+
+    'production_driver' => env('DB_PRODUCTION_DRIVER', 'pgsql'),
 
     /*
     |--------------------------------------------------------------------------

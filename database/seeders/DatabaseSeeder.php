@@ -11,13 +11,7 @@ class DatabaseSeeder extends Seeder
 {
     public function run(): void
     {
-        $this->call([
-            RolesAndPermissionsSeeder::class,
-            ApplicationsSeeder::class,
-            PlansSeeder::class,
-            ClientPortalTemplatesSeeder::class,
-            DocumentGeneratorTemplatesSeeder::class,
-        ]);
+        $this->call(PlatformDataSeeder::class);
 
         // Demo administrator for local evaluation only; real installations create their Super Admin at /setup.
         if (app()->environment('local') && ! User::where('email', 'admin@boxdocuments.com')->exists()) {

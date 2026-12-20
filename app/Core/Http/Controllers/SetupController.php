@@ -57,6 +57,8 @@ class SetupController extends Controller
                 return redirect()->route('login');
             }
 
+            $setup->ensurePlatformData();
+
             $admin = DB::transaction(function () use ($validated, $organizations): User {
                 $admin = new User;
                 $admin->forceFill([

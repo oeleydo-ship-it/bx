@@ -2,12 +2,16 @@
 
 namespace App\Providers;
 
+use App\Core\Services\DatabaseRequirement;
 use App\Modules\ClientPortal\Models\DocumentRequest;
 use App\Modules\Documents\Models\Document;
 use App\Modules\WorkflowAutomation\Services\WorkflowEngine;
+use Illuminate\Console\Events\CommandStarting;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\ServiceProvider;
+use RuntimeException;
 use Throwable;
 
 class AppServiceProvider extends ServiceProvider
@@ -26,6 +30,23 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         $this->registerWorkflowTriggers();
+        $this->guardDatabaseCommands();
+    }
+
+    /**
+     * Refuse to migrate or seed a production database that is not PostgreSQL.
+     */
+    private function guardDatabaseCommands(): void
+    {
+        Event::listen(function (CommandStarting $event): void {
+            if (! in_array($event->command, DatabaseRequirement::GUARDED_COMMANDS, true)) {
+                return;
+            }
+
+            if ($problem = app(DatabaseRequirement::class)->problem()) {
+                throw new RuntimeException($problem);
+            }
+        });
     }
 
     /**

@@ -2,7 +2,11 @@
 
 namespace App\Core\Services;
 
+use App\Core\Models\Plan;
+use App\Core\Models\Role;
 use App\Models\User;
+use Database\Seeders\PlatformDataSeeder;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
 
 /**
@@ -30,6 +34,18 @@ class FirstRunSetup
         }
 
         return $hasSuperAdmin;
+    }
+
+    /**
+     * Load roles, apps and plans when the database has only been migrated, as on a fresh deployment.
+     */
+    public function ensurePlatformData(): void
+    {
+        if (Role::where('slug', 'owner')->exists() && Plan::query()->exists()) {
+            return;
+        }
+
+        Artisan::call('db:seed', ['--class' => PlatformDataSeeder::class, '--force' => true]);
     }
 
     public function markComplete(): void
